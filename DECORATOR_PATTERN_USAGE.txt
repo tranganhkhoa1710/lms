@@ -1,0 +1,204 @@
+/**
+ * DECORATOR PATTERN - NOTIFICATION SYSTEM
+ * Ứng dụng vào hệ thống LMS
+ * 
+ * ====================================
+ * KIẾN TRÚC
+ * ====================================
+ * 
+ * CourseNotifier (Interface)
+ *     ↑
+ *     ├─ BasicRegistration (Component)
+ *     │   ↑
+ *     └─ RegistrationDecorator (Base Decorator)
+ *         ↑
+ *         ├─ EmailDecorator
+ *         ├─ SMSDecorator
+ *         └─ PushDecorator
+ * 
+ * ====================================
+ * CÁCH SỬ DỤNG
+ * ====================================
+ */
+
+// 1. Chỉ gửi qua database (basic)
+$notifier = new BasicRegistration();
+$result = $notifier->send([
+    'recipient_id' => 1,
+    'recipient' => 'student@example.com',
+    'subject' => 'Đăng ký khóa học',
+    'body' => 'Bạn đã đăng ký khóa học "Lập trình Web"'
+]);
+
+
+// 2. Gửi qua Email
+$notifier = NotificationFactory::createEmailNotifier();
+$result = $notifier->send($messageData);
+// Kết quả: Database + Email
+
+
+// 3. Gửi qua SMS
+$notifier = NotificationFactory::createSMSNotifier();
+$result = $notifier->send($messageData);
+// Kết quả: Database + SMS
+
+
+// 4. Gửi qua Push Notification
+$notifier = NotificationFactory::createPushNotifier();
+$result = $notifier->send($messageData);
+// Kết quả: Database + Push
+
+
+// 5. Gửi qua Email + SMS (stacking decorators!)
+$notifier = NotificationFactory::createEmailAndSMSNotifier();
+$result = $notifier->send($messageData);
+// Kết quả: Database + Email + SMS
+
+
+// 6. Gửi qua Email + SMS + Push (đầy đủ)
+$notifier = NotificationFactory::createFullNotifier();
+$result = $notifier->send($messageData);
+// Kết quả: Database + Email + SMS + Push
+
+
+// 7. Tùy chỉnh channels
+$notifier = NotificationFactory::createCustomNotifier(['email', 'sms']);
+$result = $notifier->send($messageData);
+// Kết quả: Database + Email + SMS
+
+
+// ====================================
+// SỬ DỤNG TRONG HỆ THỐNG ĐĂNG KÝ
+// ====================================
+
+// Đăng ký khóa học với thông báo Email
+$enrollment = new EnrollmentWithNotification();
+$result = $enrollment->enrollWithNotification(
+    $userId = 5,
+    $courseId = 3,
+    $notificationChannels = ['email']
+);
+
+// Đăng ký khóa học với thông báo Email + SMS
+$result = $enrollment->enrollWithNotification(
+    $userId = 5,
+    $courseId = 3,
+    $notificationChannels = ['email', 'sms']
+);
+
+// Đăng ký khóa học với tất cả thông báo
+$result = $enrollment->enrollWithNotification(
+    $userId = 5,
+    $courseId = 3,
+    $notificationChannels = ['email', 'sms', 'push']
+);
+
+
+// ====================================
+// OUTPUT EXAMPLE (khi gửi Email + SMS)
+// ====================================
+
+/*
+Array (
+    [success] => true
+    [message] => Đăng ký khóa học thành công
+    [enrollment_id] => 42
+    [notification] => Array (
+        [success] => true
+        [message] => Thông báo đã được lưu | Email: Email gửi thành công tới student@example.com | SMS: SMS gửi thành công tới 0123456789
+        [channels] => Array (
+            [0] => database
+            [1] => email
+            [2] => sms
+        )
+        [results] => Array (
+            [base] => Array (
+                [success] => true
+                [message] => Thông báo đã được lưu
+                [channel] => basic
+                [notification_id] => 123
+            )
+            [email] => Array (
+                [success] => true
+                [message] => Email gửi thành công tới student@example.com
+                [channel] => email
+            )
+            [sms] => Array (
+                [success] => true
+                [message] => SMS gửi thành công tới 0123456789
+                [channel] => sms
+            )
+        )
+    )
+)
+*/
+
+
+// ====================================
+// LỢI ÍCH CỦA DECORATOR PATTERN
+// ====================================
+
+/*
+1. FLEXIBILITY - Dễ thêm bớt notification channels
+   - Không cần sửa BasicRegistration
+   - Chỉ cần thêm/bỏ decorators
+
+2. SINGLE RESPONSIBILITY
+   - BasicRegistration: chỉ lưu vào database
+   - EmailDecorator: chỉ gửi email
+   - SMSDecorator: chỉ gửi SMS
+   - PushDecorator: chỉ gửi push
+
+3. COMPOSITION OVER INHERITANCE
+   - Không cần tạo class: "EmailAndSMSRegistration"
+   - Chỉ compose: EmailDecorator(SMSDecorator(BasicRegistration))
+
+4. RUNTIME CONFIGURATION
+   - Chọn decorators ở runtime
+   - Không cần compile lại code
+
+5. OPEN/CLOSED PRINCIPLE
+   - Open for extension: thêm ChannelXDecorator
+   - Closed for modification: không sửa existing code
+
+6. TESTABLE
+   - Có thể test từng decorator độc lập
+   - Mock decorators dễ dàng
+*/
+
+
+// ====================================
+// THÊM DECORATOR MỚI (VD: TELEGRAM)
+// ====================================
+
+/*
+class TelegramDecorator extends RegistrationDecorator {
+    public function __construct(CourseNotifier $notifier) {
+        parent::__construct($notifier);
+        $this->addChannel('telegram');
+    }
+
+    protected function addDecoratorBehavior(array $message, array $baseResult): array {
+        $telegramResult = $this->sendTelegram($message);
+        
+        return [
+            'success' => $baseResult['success'] && $telegramResult['success'],
+            'message' => $baseResult['message'] . ' | Telegram: ' . $telegramResult['message'],
+            'channels' => $this->getChannels(),
+            'results' => [...$baseResult['results'], 'telegram' => $telegramResult]
+        ];
+    }
+
+    private function sendTelegram(array $message): array {
+        // Implement Telegram API call
+        ...
+    }
+}
+
+// Sử dụng:
+$basic = new BasicRegistration();
+$withEmail = new EmailDecorator($basic);
+$withSMS = new SMSDecorator($withEmail);
+$withTelegram = new TelegramDecorator($withSMS);
+$result = $withTelegram->send($messageData);
+*/
